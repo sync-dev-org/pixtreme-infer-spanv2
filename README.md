@@ -29,7 +29,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=2.35.0`, `pixtreme-infer>=0.29.1` and `tensoracle>=2.7.0`.
+The package depends on `pixtreme>=2.35.0`, `pixtreme-infer>=0.30.0` and `tensoracle>=2.7.0`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -175,7 +175,7 @@ native implementation and embedded plugin as Python, without loading a Python
 interpreter. The module C ABI is 1.0, independent of the core ABI and the
 distribution version. Its ABI check accepts the same major and a header minor
 no newer than the library minor.
-Native consumers use core's C ABI 3.2 (`libpixtreme_infer.so.3`, core 0.29.1 or newer).
+Native consumers use core's C ABI 3.3 (`libpixtreme_infer.so.3`, core 0.30.0 or newer).
 
 Core's name factory also creates this module without linking its library
 directly. The wheel installs `lib/libpixtreme_infer_spanv2_entry.so` beside
@@ -198,6 +198,15 @@ defaults to `"false"`. Dimensions are positive native integers and precision
 is `"fp32"` or `"fp16"`. Unknown, duplicate, missing and invalid settings
 are rejected by key name without including submitted values in diagnostics.
 The resulting handle uses the same core lifecycle as the existing factory.
+
+Core 0.30.0 also exposes the five setting definitions without creating a model,
+reading weights or initializing CUDA. C callers use
+`pixtreme_infer_option_definitions_query_by_name("spanv2", ...)`; C++ callers use
+`pixtreme::infer::OptionDefinitions::query_by_name("spanv2")`, and Python callers
+use `pixtreme.infer.query_option_definitions("spanv2")`. The
+[native guide](cpp/README.md) lists the declared types, bounds and defaults.
+The factory validates these rules from the same declaration and separately
+checks the checkpoint and addressable storage.
 
 Applications that link the module library can select its builtin entry before
 any named creation or query. Call `pixtreme_infer_module_entries_set` once per
@@ -306,6 +315,36 @@ int main(int argc, char **argv) {
 Keep the module library loaded until every model handle has been destroyed.
 Complete submitted GPU work before closing or destroying a model, as required
 by the core lifecycle.
+
+### Conan consumers
+
+The shared recipe in `sync-dev-org/conan-recipes` supports both prebuilt
+shared SDKs and source builds. Use the registered module version in your
+consumer's `conanfile.txt` and generate both dependency files and the toolchain:
+
+```ini
+[requires]
+pixtreme-infer-spanv2/0.9.1
+
+[generators]
+CMakeDeps
+CMakeToolchain
+```
+
+Configure CMake with the generated `conan_toolchain.cmake`, then use
+`find_package(pixtreme_infer_spanv2 1 CONFIG REQUIRED)` and link
+`pixtreme_infer_spanv2::pixtreme_infer_spanv2`. Conan's generated config has
+C ABI version `1.0`, with compatibility based on the major version; this is
+independent of the module's distribution version. The recipe passes core,
+pixtreme and tensoracle to the final link. TensorRT remains a host runtime.
+
+When migrating an existing build directory from a recipe that used
+`cmake_find_mode=none`, configure once with `cmake --fresh` and your usual
+toolchain and build options. This clears the cached config inside the old
+SDK. With the generated config selected, subsequent lock updates and Conan
+installs can reuse the build directory without `--fresh`; CMake selects the
+new package when you configure again. Wheel and module archive consumers
+continue to use the installed CMake package described above.
 
 ## License
 
