@@ -29,7 +29,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=2.35.0`, `pixtreme-infer>=0.30.0` and `tensoracle>=2.7.0`.
+The package depends on `pixtreme>=2.40.0`, `pixtreme-infer>=0.32.1` and `tensoracle>=2.9.1`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -38,18 +38,20 @@ on the host:
 sudo apt-get install libnvinfer11
 ```
 
-Package initialization loads the host's `libnvinfer.so.11` before native code,
-using the loader's normal search. If the host runtime is unavailable, it uses
-an installed pip TensorRT runtime (`tensorrt_libs`) instead. Only one runtime is loaded.
+Package initialization imports tensoracle before native code. Since tensoracle 2.9.0,
+that import loads the host's `libnvinfer.so.11` using the loader's normal search,
+or an installed pip TensorRT runtime (`tensorrt_libs`) if the host runtime is unavailable.
+Only one runtime is loaded. On Windows, tensoracle loads `nvinfer_11.dll` and the
+builder resource DLLs from the selected runtime's directory. SPANv2 retains its
+own `bin` DLL directory registration without changing `PATH`. See tensoracle's
+[TensorRT runtime API](https://sync-dev-org.github.io/tensoracle/docs/api/runtime/).
 For a pip installation, use tensoracle's TensorRT extra:
 
 ```sh
-python -m pip install 'tensoracle[tensorrt]>=2.4'
+python -m pip install 'tensoracle[tensorrt]>=2.9.1'
 ```
 
-The extra is available in tensoracle 2.4.0 and newer; earlier tensoracle wheels install pip's
-TensorRT as a required dependency. This package declares no TensorRT runtime
-dependency or extra. Use CuPy matching the application's CUDA environment,
+This package declares no TensorRT runtime dependency or extra. Use CuPy matching the application's CUDA environment,
 such as `cupy-cuda13x` for CUDA 13.
 
 Wheels and `SHA256SUMS` are also available from the
@@ -175,7 +177,7 @@ native implementation and embedded plugin as Python, without loading a Python
 interpreter. The module C ABI is 1.0, independent of the core ABI and the
 distribution version. Its ABI check accepts the same major and a header minor
 no newer than the library minor.
-Native consumers use core's C ABI 3.3 (`libpixtreme_infer.so.3`, core 0.30.0 or newer).
+Native consumers use core's C ABI 3.4 (`libpixtreme_infer.so.3`, core 0.32.1 or newer).
 
 Core's name factory also creates this module without linking its library
 directly. The wheel installs `lib/libpixtreme_infer_spanv2_entry.so` beside
@@ -199,7 +201,7 @@ is `"fp32"` or `"fp16"`. Unknown, duplicate, missing and invalid settings
 are rejected by key name without including submitted values in diagnostics.
 The resulting handle uses the same core lifecycle as the existing factory.
 
-Core 0.30.0 also exposes the five setting definitions without creating a model,
+Core 0.32.1 also exposes the five setting definitions without creating a model,
 reading weights or initializing CUDA. C callers use
 `pixtreme_infer_option_definitions_query_by_name("spanv2", ...)`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("spanv2")`, and Python callers
@@ -324,7 +326,7 @@ consumer's `conanfile.txt` and generate both dependency files and the toolchain:
 
 ```ini
 [requires]
-pixtreme-infer-spanv2/0.9.1
+pixtreme-infer-spanv2/0.10.0
 
 [generators]
 CMakeDeps
