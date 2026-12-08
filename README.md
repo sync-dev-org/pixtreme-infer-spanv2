@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.2.1`, `pixtreme-infer>=0.33.1` and `tensoracle>=2.9.3`.
+The package depends on `pixtreme>=3.2.1`, `pixtreme-infer>=0.35.0` and `tensoracle>=2.9.3`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -67,8 +67,10 @@ python -m pip install /path/to/pixtreme_infer_spanv2-*.whl
 
 ## Weights
 
-Supply a safetensors file containing one set of float32 tensors with the
-SPANv2 network's unprefixed `state_dict` keys. The safetensors header must
+Supply the training export directory containing `weights.safetensors` and
+`manifest.json`. Pass this directory as `weights`; a file path is rejected.
+`weights.safetensors` contains one set of float32 tensors with the
+SPANv2 network's unprefixed `state_dict` keys. Its header must
 include the following metadata. All metadata values are strings:
 
 | Key | Value |
@@ -87,6 +89,18 @@ before engine creation with their observed and accepted values. PyTorch
 checkpoint files (pickle) are not accepted; the exporter must produce this
 safetensors format. The inference runtime does not require PyTorch.
 
+The manifest must have `kind: "inference_weights"`, a `source` object and
+`metadata` with `scale`, `input_color`, `output_color`, `normalization` and
+`value_clipping`. Each color has `colorspace` and `gamma`. The manifest's
+integer `scale` must equal `spanv2.upscale`. Both colors must use `sRGB` or
+`Rec.709` colorspace with `sRGB` gamma, matching the header's `srgb` meaning.
+Conflicts report the field and both declarations before engine creation.
+Provenance in `source`, unknown metadata fields, `normalization` and
+`value_clipping` are not compared with the header.
+
+To migrate from a single safetensors file, obtain its complete training export
+from the producer and replace the `weights` setting with that directory's path.
+
 ## Public API
 
 Import `pixtreme.infer.spanv2` to initialize its dependencies. Creation and
@@ -97,7 +111,7 @@ import pixtreme.infer.spanv2
 from pixtreme.infer import create_model, query_family, query_option_definitions
 
 options = {
-    "weights": "/path/to/model.safetensors",
+    "weights": "/path/to/training-export",
     "precision": "fp16",
     "input_height": "540",
     "input_width": "960",
@@ -113,12 +127,12 @@ are required for creation. `use_cuda_graph` is optional and defaults to
 initialization and its DLL directory registration. Core provides the model
 adapter and typed contract values.
 
-Creation validates the settings and producer safetensors and publishes
+Creation validates the settings, manifest and producer safetensors and publishes
 `model.contract` without acquiring a CUDA context or GPU storage. The contract
 contains the precision, input dimensions, artifact scale and graph choice.
 `model.family_contract` declares exact RGB float32 Frames, sRGB colorspace and
 gamma, no color matrix and no auxiliary parameters. Family and setting queries
-read no weights and initialize no CUDA state. Family queries accept omitted
+read neither weights nor manifests and initialize no CUDA state. Family queries accept omitted
 creation settings and validate every supplied setting.
 
 Both input dimensions must be positive integers. Precision must be `"fp32"` or
@@ -153,7 +167,7 @@ from pixtreme.infer import create_model
 
 input_hw = (540, 960)
 model = create_model("spanv2", {
-    "weights": "/path/to/model.safetensors", "precision": "fp16",
+    "weights": "/path/to/training-export", "precision": "fp16",
     "input_height": str(input_hw[0]), "input_width": str(input_hw[1]),
 })
 contract = model.contract  # CPU-only inspection
@@ -202,8 +216,8 @@ under `pixtreme/infer/spanv2/`. The public header declares the builtin
 components entry; model creation and queries use core's C or C++ API. Programs
 use the same native implementation and embedded plugin as Python without
 loading an interpreter. The module's SONAME major is 2; Windows uses
-`pixtreme_infer_spanv2-2.dll`. Native consumers use core's C ABI 4.0
-(`libpixtreme_infer.so.4`, core 0.33.1 or newer) and pixtreme 3 (`libpixtreme.so.3`).
+`pixtreme_infer_spanv2-2.dll`. Native consumers use core's C ABI 4.2
+(`libpixtreme_infer.so.4`, core 0.35.0 or newer) and pixtreme 3 (`libpixtreme.so.3`).
 
 Core's name factory creates this module without linking its library
 directly. The wheel installs `lib/libpixtreme_infer_spanv2_entry.so` beside
@@ -214,7 +228,7 @@ the name `"spanv2"`; C++ callers can use:
 #include <pixtreme/infer/core.hpp>
 
 auto model = pixtreme::infer::Model::create_by_name("spanv2", {
-    {"weights", "/path/to/model.safetensors"}, {"precision", "fp16"},
+    {"weights", "/path/to/training-export"}, {"precision", "fp16"},
     {"input_height", "540"}, {"input_width", "960"},
     {"use_cuda_graph", "false"},
 });
