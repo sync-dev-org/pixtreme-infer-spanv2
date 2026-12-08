@@ -8,12 +8,13 @@ safetensors weights and derives the scale (x1, x2 or x4), feature channels and
 block count from the file. The import package is `pixtreme.infer.spanv2`.
 
 The module builds TensorRT networks in C++ and uses tensoracle v2 to build,
-cache and open engines through its native `Model` class and the core lifecycle. It supports ordinary inference and CUDA Graph replay.
+cache and open engines through core's model lifecycle and named API. It supports ordinary inference and CUDA Graph replay.
 Weights and engines are not distributed with the package.
 
 ## Supported environment
 
 - Linux x86_64 with glibc 2.28 or newer
+- Native Windows x86_64
 - Python 3.12 or newer
 - NVIDIA GPU: sm86, sm89 or sm120
 - CUDA 13 with a compatible NVIDIA driver, TensorRT 11.2 or newer and CuPy for CUDA 13
@@ -29,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=2.40.0`, `pixtreme-infer>=0.32.1` and `tensoracle>=2.9.1`.
+The package depends on `pixtreme>=3.2.1`, `pixtreme-infer>=0.33.1` and `tensoracle>=2.9.3`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -48,7 +49,7 @@ own `bin` DLL directory registration without changing `PATH`. See tensoracle's
 For a pip installation, use tensoracle's TensorRT extra:
 
 ```sh
-python -m pip install 'tensoracle[tensorrt]>=2.9.1'
+python -m pip install 'tensoracle[tensorrt]>=2.9.3'
 ```
 
 This package declares no TensorRT runtime dependency or extra. Use CuPy matching the application's CUDA environment,
@@ -88,29 +89,50 @@ safetensors format. The inference runtime does not require PyTorch.
 
 ## Public API
 
-`pixtreme.infer.spanv2` exports one class:
+Import `pixtreme.infer.spanv2` to initialize its dependencies. Creation and
+queries use core's common Python API with the architecture name `"spanv2"`:
 
 ```python
-Model(weights, *, precision="fp16", input_hw=(height, width), use_cuda_graph=False)
+import pixtreme.infer.spanv2
+from pixtreme.infer import create_model, query_family, query_option_definitions
+
+options = {
+    "weights": "/path/to/model.safetensors",
+    "precision": "fp16",
+    "input_height": "540",
+    "input_width": "960",
+}
+model = create_model("spanv2", options)
+family = query_family("spanv2")
+definitions = query_option_definitions("spanv2")
 ```
 
-Pass a string or path-like safetensors path directly. The constructor validates
-settings, metadata and exact tensor declarations and publishes `model.contract`
-without initializing CUDA or allocating GPU memory. It derives the scale from the
-file. `contract.precision`, `contract.input_hw`, `contract.scale` and
-`contract.use_cuda_graph` describe the fixed configuration. `model.family_contract`
-declares exact RGB float32 input and output Frames, sRGB colorspace and gamma,
-no color matrix and no auxiliary parameters. Contract values are immutable copies
-of the native declaration.
+Settings are strings. `weights`, `precision`, `input_height` and `input_width`
+are required for creation. `use_cuda_graph` is optional and defaults to
+`"false"`; pass `"true"` to enable it. The SPANv2 package provides dependency
+initialization and its DLL directory registration. Core provides the model
+adapter and typed contract values.
+
+Creation validates the settings and producer safetensors and publishes
+`model.contract` without acquiring a CUDA context or GPU storage. The contract
+contains the precision, input dimensions, artifact scale and graph choice.
+`model.family_contract` declares exact RGB float32 Frames, sRGB colorspace and
+gamma, no color matrix and no auxiliary parameters. Family and setting queries
+read no weights and initialize no CUDA state. Family queries accept omitted
+creation settings and validate every supplied setting.
 
 Both input dimensions must be positive integers. Precision must be `"fp32"` or
 `"fp16"`. FP32 uses standard TensorRT layers and serves as the comparison reference.
 FP16 uses the embedded cubin plugin for the fused tail. Both precisions accept and
 return float32 Frames.
 
-`model.prepare(device=0, stream=0)` repeats artifact validation and acquires the
-engine, execution and GPU storage. The prepared contract equals the constructor's
-contract. A changed contract or failed preparation requires a new instance.
+`model.prepare(device=None, stream=None)` repeats artifact validation and acquires the
+engine, execution and GPU storage. `device` takes a `px.core.Device` or a string such
+as `"cuda:0"`; `stream` takes a pixtreme `Stream` or an object implementing
+`__cuda_stream__`, such as a CuPy stream. Integers are rejected for both. An omitted
+device follows the stream, or selects the first CUDA device without one; an omitted
+stream selects the device's default stream. The prepared contract equals the
+constructor's contract. A changed contract or failed preparation requires a new instance.
 Entering `with model:` prepares a new ordinary instance with the default device
 and stream; an explicitly prepared instance keeps its selected stream.
 `model.close()` releases resources and is idempotent. Inference before preparation,
@@ -126,22 +148,26 @@ the same dtype and color metadata and shape `(height * scale, width * scale, 3)`
 ```python
 import cupy as cp
 import pixtreme as px
-from pixtreme.infer.spanv2 import Model
+import pixtreme.infer.spanv2
+from pixtreme.infer import create_model
 
 input_hw = (540, 960)
-model = Model("/path/to/model.safetensors", precision="fp16", input_hw=input_hw)
+model = create_model("spanv2", {
+    "weights": "/path/to/model.safetensors", "precision": "fp16",
+    "input_height": str(input_hw[0]), "input_width": str(input_hw[1]),
+})
 contract = model.contract  # CPU-only inspection
-stream = px.core.Stream(device=0, non_blocking=True)
-model.prepare(device=0, stream=stream.ptr)
+stream = px.cuda.stream_create(device="cuda:0", non_blocking=True)
+model.prepare(device="cuda:0", stream=stream)
 
 with cp.cuda.Stream.from_external(stream), model:
     # Replace this black image with your contiguous RGB float32 CUDA pixels.
     pixels = cp.zeros((*input_hw, 3), dtype=cp.float32)
     input_frame = px.core.Frame(
         data=pixels, channels=("R", "G", "B"), colorspace="sRGB",
-        gamma="sRGB", matrix=None, stream=stream.ptr,
+        gamma="sRGB", matrix=None, stream=stream,
     )
-    output_frame = model(input_frame, stream=stream.ptr)
+    output_frame = model(input_frame, stream=stream)
     stream.synchronize()
     output_pixels = cp.from_dlpack(output_frame)
 ```
@@ -152,34 +178,34 @@ and allocates an independent output Frame. All pixel work stays on the GPU.
 Borrowed input allocations must remain alive until their queued uses finish.
 Complete pending stream work before closing the model.
 
-For CUDA Graph inference, set `use_cuda_graph=True` in the same constructor.
-Prepare the model with an explicit non-default stream and pass that stream's
-numeric handle to every call. Core warms up and captures the module's single
-route during preparation without consuming requests. Each call copies the current
+For CUDA Graph inference, set `"use_cuda_graph": "true"` in the creation settings.
+Prepare the model with an explicit non-default stream and pass that stream to every
+call. Core warms up and captures the module's single route during preparation
+without consuming requests. Each call copies the current
 input into fixed GPU storage, replays the graph and copies its result into an
 independent output Frame. Later requests and model cleanup do not change earlier
 outputs. A different configuration, device or stream requires a new instance.
 
-Output pixels are allocated on the inference stream. Keep an external stream
-(such as a CuPy stream) alive through the last reference to each output Frame,
-shared Frame view created with `view()` and exported DLPack view. `clone()` always
-copies pixels into an independent allocation. A stream created by `px.core.Stream`, as
-above, is retained by pixtreme's native output allocations. To read on another
-stream, use the Frame's `wait` and `record_stream` methods or the DLPack stream
-handoff.
+Output pixels are allocated on the inference stream. Pixtreme's native output
+allocations retain a pixtreme `Stream`, as above, and the owner of a stream passed as
+a `__cuda_stream__` object. Keep a native stream borrowed without an owner alive
+through the last reference to each output Frame, shared Frame view created with
+`view()` and exported DLPack view. `clone()` always copies pixels into an
+independent allocation. To read on another stream, use the Frame's `wait` and
+`record_stream` methods or the DLPack stream handoff.
 
 ## C and C++
 
-The wheel includes `include/pixtreme/infer/spanv2.h`, the header-only C++ wrapper
-`include/pixtreme/infer/spanv2.hpp`, `lib/libpixtreme_infer_spanv2.so.1` and a
-CMake package under `pixtreme/infer/spanv2/`. C and C++ programs use the same
-native implementation and embedded plugin as Python, without loading a Python
-interpreter. The module C ABI is 1.0, independent of the core ABI and the
-distribution version. Its ABI check accepts the same major and a header minor
-no newer than the library minor.
-Native consumers use core's C ABI 3.4 (`libpixtreme_infer.so.3`, core 0.32.1 or newer).
+The wheel includes `include/pixtreme/infer/spanv2.h`, the components library
+`lib/libpixtreme_infer_spanv2.so.2`, its shared entry library and a CMake package
+under `pixtreme/infer/spanv2/`. The public header declares the builtin
+components entry; model creation and queries use core's C or C++ API. Programs
+use the same native implementation and embedded plugin as Python without
+loading an interpreter. The module's SONAME major is 2; Windows uses
+`pixtreme_infer_spanv2-2.dll`. Native consumers use core's C ABI 4.0
+(`libpixtreme_infer.so.4`, core 0.33.1 or newer) and pixtreme 3 (`libpixtreme.so.3`).
 
-Core's name factory also creates this module without linking its library
+Core's name factory creates this module without linking its library
 directly. The wheel installs `lib/libpixtreme_infer_spanv2_entry.so` beside
 the model library. C callers use `pixtreme_infer_model_create_by_name` with
 the name `"spanv2"`; C++ callers can use:
@@ -199,9 +225,9 @@ Only `use_cuda_graph` is optional; it accepts `"true"` or `"false"` and
 defaults to `"false"`. Dimensions are positive native integers and precision
 is `"fp32"` or `"fp16"`. Unknown, duplicate, missing and invalid settings
 are rejected by key name without including submitted values in diagnostics.
-The resulting handle uses the same core lifecycle as the existing factory.
+The resulting handle uses the same core lifecycle for both entry routes.
 
-Core 0.32.1 also exposes the five setting definitions without creating a model,
+Core also exposes the five setting definitions without creating a model,
 reading weights or initializing CUDA. C callers use
 `pixtreme_infer_option_definitions_query_by_name("spanv2", ...)`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("spanv2")`, and Python callers
@@ -256,14 +282,14 @@ Set `CMAKE_PREFIX_PATH` to the installed module directory, for example
 ```cmake
 cmake_minimum_required(VERSION 3.26)
 project(spanv2_example LANGUAGES C CXX)
-find_package(pixtreme_infer_spanv2 1 CONFIG REQUIRED)
+find_package(pixtreme_infer_spanv2 2 CONFIG REQUIRED)
 add_executable(example example.cpp)
 target_link_libraries(example PRIVATE pixtreme_infer_spanv2::pixtreme_infer_spanv2)
 ```
 
 The CMake package finds the companion core package in the same installation.
-Both headers use core's status, error ownership and model lifecycle. A C program
-creates a core model handle with the module's options:
+The public header uses core's descriptor contract. This C program creates a
+core model handle through the named API:
 
 ```c
 #include <pixtreme/infer/spanv2.h>
@@ -271,14 +297,18 @@ creates a core model handle with the module's options:
 
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
-    pixtreme_infer_spanv2_model_options_t options = PIXTREME_INFER_SPANV2_MODEL_OPTIONS_INIT;
-    options.weights = argv[1];
-    options.precision = "fp16";
-    options.input_height = 540;
-    options.input_width = 960;
+    pixtreme_infer_option_t weights = PIXTREME_INFER_OPTION_INIT;
+    pixtreme_infer_option_t precision = PIXTREME_INFER_OPTION_INIT;
+    pixtreme_infer_option_t height = PIXTREME_INFER_OPTION_INIT;
+    pixtreme_infer_option_t width = PIXTREME_INFER_OPTION_INIT;
+    weights.name = "weights"; weights.value = argv[1];
+    precision.name = "precision"; precision.value = "fp16";
+    height.name = "input_height"; height.value = "540";
+    width.name = "input_width"; width.value = "960";
+    const pixtreme_infer_option_t *options[] = {&weights, &precision, &height, &width};
     pixtreme_infer_model_t *model = NULL;
     pixtreme_infer_error_t *error = NULL;
-    pixtreme_infer_status_t status = pixtreme_infer_spanv2_model_create(&options, &model, &error);
+    pixtreme_infer_status_t status = pixtreme_infer_model_create_by_name("spanv2", options, 4, &model, &error);
     if (status != PIXTREME_INFER_SUCCESS) {
         fprintf(stderr, "%s\n", pixtreme_infer_error_message(error));
         pixtreme_infer_error_destroy(error);
@@ -293,26 +323,10 @@ int main(int argc, char **argv) {
 }
 ```
 
-`use_cuda_graph` accepts zero or one; its default is zero. The options descriptor
-starts with `struct_size`, and an omitted graph field uses that default.
 Construction validates settings and weights before creating a CUDA context or
-an engine. Subsequent preparation, inference, close and destruction use
-`pixtreme_infer_model_*` from `pixtreme/infer/core.h`.
-
-The C++ wrapper owns the handle, inherits core's operations and throws
-`pixtreme::infer::Error` on failure:
-
-```cpp
-#include <pixtreme/infer/spanv2.hpp>
-
-int main(int argc, char **argv) {
-    if (argc != 2) return 1;
-    pixtreme::infer::spanv2::Model model(argv[1], "fp16", 540, 960);
-    auto contract = model.contract();
-    model.close();
-    return contract.input_height == 540 ? 0 : 1;
-}
-```
+an engine. Preparation, inference, close and destruction use
+`pixtreme_infer_model_*` from `pixtreme/infer/core.h`. C++ callers use core's
+`pixtreme::infer::Model::create_by_name` as shown above.
 
 Keep the module library loaded until every model handle has been destroyed.
 Complete submitted GPU work before closing or destroying a model, as required
@@ -322,11 +336,12 @@ by the core lifecycle.
 
 The shared recipe in `sync-dev-org/conan-recipes` supports both prebuilt
 shared SDKs and source builds. Use the registered module version in your
-consumer's `conanfile.txt` and generate both dependency files and the toolchain:
+consumer's `conanfile.txt`, selecting a release with C ABI major 2, and generate
+both dependency files and the toolchain:
 
 ```ini
 [requires]
-pixtreme-infer-spanv2/0.10.0
+pixtreme-infer-spanv2/<version>
 
 [generators]
 CMakeDeps
@@ -334,9 +349,9 @@ CMakeToolchain
 ```
 
 Configure CMake with the generated `conan_toolchain.cmake`, then use
-`find_package(pixtreme_infer_spanv2 1 CONFIG REQUIRED)` and link
+`find_package(pixtreme_infer_spanv2 2 CONFIG REQUIRED)` and link
 `pixtreme_infer_spanv2::pixtreme_infer_spanv2`. Conan's generated config has
-C ABI version `1.0`, with compatibility based on the major version; this is
+C ABI version `2.0`, with compatibility based on the major version; this is
 independent of the module's distribution version. The recipe passes core,
 pixtreme and tensoracle to the final link. TensorRT remains a host runtime.
 
