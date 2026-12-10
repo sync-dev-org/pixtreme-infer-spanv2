@@ -412,8 +412,8 @@ See [static native builds](cpp/README.md#static-source-builds) for commands.
 
 ## Development
 
-The native and Python builds share `cpp/conan/prepare.py`, the consumer recipe
-and the lock. Conan supplies CMake and Ninja; the host needs Python, the pinned
+The native and Python builds use ashiba 0.8.0 with the consumer recipe,
+lock and `[tool.ashiba]` inputs in `python/pyproject.toml`. Conan supplies CMake and Ninja; the host needs Python, the pinned
 Conan CLI, a C++ compiler and authenticated `gh` access for recipe preparation.
 Run preparation before CMake, activate `conanbuild.sh`, then configure using
 the generated CMake preset. See [native build and test](cpp/README.md) and
