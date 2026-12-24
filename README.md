@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.10.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.1.0`.
+The package depends on `pixtreme>=3.10.1`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.2.1`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -49,7 +49,7 @@ own `bin` DLL directory registration without changing `PATH`. See tensoracle's
 For a pip installation, use tensoracle's TensorRT extra:
 
 ```sh
-python -m pip install 'tensoracle[tensorrt]>=3.1.0'
+python -m pip install 'tensoracle[tensorrt]>=3.2.1'
 ```
 
 This package declares no TensorRT runtime dependency or extra. Use CuPy matching the application's CUDA environment,
@@ -217,7 +217,7 @@ components entry; model creation and queries use core's C or C++ API. Programs
 use the same native implementation and embedded plugin as Python without
 loading an interpreter. The module's SONAME major is 2; Windows uses
 `pixtreme_infer_spanv2-2.dll`. Native consumers use core's C ABI 4.2
-(`libpixtreme_infer.so.4`, core 0.37.0 or newer) and pixtreme 3.10.0 or newer
+(`libpixtreme_infer.so.4`, core 0.37.0 or newer) and pixtreme 3.10.1 or newer
 (`libpixtreme.so.3`).
 
 Core's name factory creates this module without linking its library
@@ -413,7 +413,7 @@ See [static native builds](cpp/README.md#static-source-builds) for commands.
 
 ## Development
 
-The native and Python builds use ashiba 0.19.0 with the consumer recipe,
+The native and Python builds use ashiba 0.20.2 with the consumer recipe,
 lock and `[tool.ashiba]` inputs in `python/pyproject.toml`. Conan supplies CMake and Ninja; the host needs Python, the pinned
 Conan CLI, a C++ compiler and authenticated `gh` access for recipe preparation.
 Run preparation before CMake, activate `conanbuild.sh`, then configure using
