@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.10.1`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.2.1`.
+The package depends on `pixtreme>=3.10.1`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.3.2`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -168,6 +168,15 @@ Entering `with model:` prepares a new ordinary instance with the default device
 and stream; an explicitly prepared instance keeps its selected stream.
 `model.close()` releases resources and is idempotent. Inference before preparation,
 after failed preparation or after close raises `RuntimeError` before backend work.
+
+The first preparation for a combination of weights and settings builds a TensorRT engine,
+which takes minutes, and saves it in tensoracle's cache for later preparations. TensorRT
+chooses kernels by timing them during the build, so other work on the same GPU can lead it
+to a slower engine, and that engine is then reused. On an RTX A6000, engines for 128/6 x2
+FP16 at 540x960 took 27.2-27.4 ms when built on an idle GPU and 27.6-31.3 ms when built
+while the GPU ran other inference. Run the first preparation while the GPU is idle. To
+replace an engine built on a busy GPU, close every model that uses it, delete the file that
+`tensoracle cache list` shows for the weights and prepare again.
 
 The input must be a `pixtreme.core.Frame` with contiguous CUDA pixels of shape
 `(height, width, 3)`, dtype `float32`, `channels=("R", "G", "B")`,
@@ -423,14 +432,16 @@ and CUDA driver dependencies to the final link. It also propagates
 `PIXTREME_INFER_SPANV2_STATIC` for the public header's declarations.
 Static builds supply the builtin entry `pixtreme_infer_module_entry_spanv2`
 and omit the shared entry library. A process must use one copy of the SPANv2
-module. Wheels and prebuilt module archives contain shared libraries only.
+module. A binary that links the static library can contain no static cubin plugin with
+a different bundle: tensoracle stops that link and names the conflict
+`tensoracle_error_different_cubin_bundles_in_one_binary`. Put each such plugin in its own shared library. Wheels and prebuilt module archives contain shared libraries only.
 Both forms embed the plugin and bundle and support FP32 and FP16 inference
 without a separate plugin library, manifest or cubin directory.
 The source repository's `cpp/README.md` gives the commands under "Static source builds".
 
 ## Development
 
-The native and Python builds use ashiba 0.20.2 with the consumer recipe,
+The native and Python builds use ashiba 0.21.0 with the consumer recipe,
 lock and `[tool.ashiba]` inputs in `python/pyproject.toml`. Conan supplies CMake and Ninja; the host needs Python, the pinned
 Conan CLI, a C++ compiler and authenticated `gh` access for recipe preparation.
 Run preparation before CMake, activate `conanbuild.sh`, then configure using
