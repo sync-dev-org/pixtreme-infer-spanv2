@@ -7,7 +7,7 @@ Network V2) architecture module for `pixtreme.infer`. It reads SPANv2
 safetensors weights and derives the scale (x1, x2 or x4), feature channels and
 block count from the file. The import package is `pixtreme.infer.spanv2`.
 
-The module builds TensorRT networks in C++ and uses tensoracle v2 to build,
+The module builds TensorRT networks in C++ and uses tensoracle to build,
 cache and open engines through core's model lifecycle and named API. It supports ordinary inference and CUDA Graph replay.
 Weights and engines are not distributed with the package.
 
@@ -49,7 +49,7 @@ own `bin` DLL directory registration without changing `PATH`. See tensoracle's
 For a pip installation, use tensoracle's TensorRT extra:
 
 ```sh
-python -m pip install 'tensoracle[tensorrt]>=3.2.1'
+python -m pip install 'tensoracle[tensorrt]'
 ```
 
 This package declares no TensorRT runtime dependency or extra. Use CuPy matching the application's CUDA environment,
@@ -57,12 +57,22 @@ such as `cupy-cuda13x` for CUDA 13.
 
 Wheels and `SHA256SUMS` are also available from the
 [GitHub Releases](https://github.com/sync-dev-org/pixtreme-infer-spanv2/releases).
-Download the wheel and checksum file for the same version, verify the checksum
-and install the wheel:
+Download the wheel for your platform and the same version's `SHA256SUMS` into
+one directory. `SHA256SUMS` covers the assets for both platforms, and
+`--ignore-missing` limits the check to the files you downloaded. In that directory,
+verify the checksum and install the wheel:
 
 ```sh
-sha256sum -c SHA256SUMS
-python -m pip install /path/to/pixtreme_infer_spanv2-*.whl
+sha256sum --check --ignore-missing SHA256SUMS
+python -m pip install ./pixtreme_infer_spanv2-*.whl
+```
+
+On Windows, compare the hash from PowerShell with the wheel's line in
+`SHA256SUMS`, ignoring letter case, then install the wheel by its full file name:
+
+```powershell
+Get-FileHash .\<wheel file name> -Algorithm SHA256
+python -m pip install .\<wheel file name>
 ```
 
 ## Weights
@@ -123,9 +133,10 @@ definitions = query_option_definitions("spanv2")
 
 Settings are strings. `weights`, `precision`, `input_height` and `input_width`
 are required for creation. `use_cuda_graph` is optional and defaults to
-`"false"`; pass `"true"` to enable it. The SPANv2 package provides dependency
-initialization and its DLL directory registration. Core provides the model
-adapter and typed contract values.
+`"false"`; pass `"true"` to enable it. `query_option_definitions("spanv2")` returns
+each setting's type, bounds or accepted values, and default. The SPANv2 package
+provides dependency initialization and its DLL directory registration. Core
+provides the model adapter and typed contract values.
 
 Creation validates the settings, manifest and producer safetensors and publishes
 `model.contract` without acquiring a CUDA context or GPU storage. The contract
@@ -139,6 +150,12 @@ Both input dimensions must be positive integers. Precision must be `"fp32"` or
 `"fp16"`. FP32 uses standard TensorRT layers and serves as the comparison reference.
 FP16 uses the embedded cubin plugin for the fused tail. Both precisions accept and
 return float32 Frames.
+
+The FP16 plugin addresses its tensors with 32-bit offsets, which limits the input's
+height times width. The limit is 2147483647 divided by the larger of C rounded up to
+a multiple of 8 and 3 times the squared scale, rounded down. With C = 128 at scale 1
+it is 16777215 pixels: 4095x4096 is accepted and 4096x4096 is not. FP16 creation
+rejects larger inputs and reports the two setting names and the limit.
 
 `model.prepare(device=None, stream=None)` repeats artifact validation and acquires the
 engine, execution and GPU storage. `device` takes a `px.core.Device` or a string such
@@ -246,8 +263,8 @@ Core also exposes the five setting definitions without creating a model,
 reading weights or initializing CUDA. C callers use
 `pixtreme_infer_option_definitions_query_by_name("spanv2", ...)`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("spanv2")`, and Python callers
-use `pixtreme.infer.query_option_definitions("spanv2")`. The
-[native guide](cpp/README.md) lists the declared types, bounds and defaults.
+use `pixtreme.infer.query_option_definitions("spanv2")`. Each definition gives
+the setting's type, bounds or accepted values, and default.
 The factory validates these rules from the same declaration and separately
 checks the checkpoint and addressable storage.
 
@@ -394,7 +411,7 @@ and the driver stub through Conan 2, using the repository's recipe, profiles
 and lock. The Conan CLI version is pinned in `python/pyproject.toml`'s build
 requirements. Conan obtains TensorRT's headers and link library from the shared
 `tensorrt/11.2.1.2` recipe; the lock fixes its revision.
-See [the native build guide](python/tools/spanv2_cubin_plugin/README.md) for
+In the source repository, `python/tools/spanv2_cubin_plugin/README.md` describes
 development checks, dependency preparation and wheel/sdist builds.
 
 The public native library defaults to a shared library. Configure `cpp/` with
@@ -409,7 +426,7 @@ and omit the shared entry library. A process must use one copy of the SPANv2
 module. Wheels and prebuilt module archives contain shared libraries only.
 Both forms embed the plugin and bundle and support FP32 and FP16 inference
 without a separate plugin library, manifest or cubin directory.
-See [static native builds](cpp/README.md#static-source-builds) for commands.
+The source repository's `cpp/README.md` gives the commands under "Static source builds".
 
 ## Development
 
@@ -417,7 +434,7 @@ The native and Python builds use ashiba 0.20.2 with the consumer recipe,
 lock and `[tool.ashiba]` inputs in `python/pyproject.toml`. Conan supplies CMake and Ninja; the host needs Python, the pinned
 Conan CLI, a C++ compiler and authenticated `gh` access for recipe preparation.
 Run preparation before CMake, activate `conanbuild.sh`, then configure using
-the generated CMake preset. See [native build and test](cpp/README.md) and
-[Python development and release](python/tools/spanv2_cubin_plugin/README.md)
-for the commands. Python development uses a wheel installation for this
-namespace package.
+the generated CMake preset. In the source repository, `cpp/README.md` gives the
+native build and test commands, and `python/tools/spanv2_cubin_plugin/README.md`
+gives those for Python development and release. Python development uses a wheel
+installation for this namespace package.
