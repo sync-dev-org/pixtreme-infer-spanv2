@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.10.1`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.8.0`.
+The package depends on `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.8.0`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -228,11 +228,14 @@ outputs. A different configuration, device or stream requires a new instance.
 
 Output pixels are allocated on the inference stream. Pixtreme's native output
 allocations retain a pixtreme `Stream`, as above, and the owner of a stream passed as
-a `__cuda_stream__` object. Keep a native stream borrowed without an owner alive
-through the last reference to each output Frame, shared Frame view created with
-`view()` and exported DLPack view. `clone()` always copies pixels into an
-independent allocation. To read on another stream, use the Frame's `wait` and
-`record_stream` methods or the DLPack stream handoff.
+a `__cuda_stream__` object. C and C++ callers that borrow a native stream pass its
+owner, a `pixtreme_cuda_owner_t` with `retain` and `release` callbacks, to
+`pixtreme_cuda_stream_borrow` or `pixtreme::cuda::stream_borrow`; each output then
+keeps the stream alive. Pixtreme cannot allocate an output on a
+non-default stream borrowed without an owner, so inference on such a stream fails.
+`clone()` always copies pixels into an independent allocation. To read on another
+stream, use the Frame's `wait` and `record_stream` methods or the DLPack stream
+handoff.
 
 ## C and C++
 
@@ -243,7 +246,7 @@ components entry; model creation and queries use core's C or C++ API. Programs
 use the same native implementation and embedded plugin as Python without
 loading an interpreter. The module's SONAME major is 2; Windows uses
 `pixtreme_infer_spanv2-2.dll`. Native consumers use core's C ABI 4.2
-(`libpixtreme_infer.so.4`, core 0.37.0 or newer) and pixtreme 3.10.1 or newer
+(`libpixtreme_infer.so.4`, core 0.37.0 or newer) and pixtreme 3.12.0 or newer
 (`libpixtreme.so.3`).
 
 Core's name factory creates this module without linking its library
