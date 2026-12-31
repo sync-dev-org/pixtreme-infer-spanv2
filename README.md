@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.8.0`.
+The package depends on `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.10.0`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
@@ -177,6 +177,11 @@ FP16 at 540x960 took 27.2-27.4 ms when built on an idle GPU and 27.6-31.3 ms whe
 while the GPU ran other inference. Run the first preparation while the GPU is idle. To
 replace an engine built on a busy GPU, close every model that uses it, delete the file that
 `tensoracle cache list` shows for the weights and prepare again.
+
+A saved engine is reused while the weights, settings, GPU and TensorRT version stay the
+same. Another version of this package reuses your saved engines when it defines the same
+network and, for FP16, embeds the same cubin plugin. Otherwise it builds the engines again
+on their first preparation.
 
 The input must be a `pixtreme.core.Frame` with contiguous CUDA pixels of shape
 `(height, width, 3)`, dtype `float32`, `channels=("R", "G", "B")`,
