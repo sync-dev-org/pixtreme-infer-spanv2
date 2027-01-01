@@ -30,7 +30,7 @@ Install from PyPI:
 python -m pip install pixtreme-infer-spanv2
 ```
 
-The package depends on `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.10.0`.
+The package depends on `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and `tensoracle>=3.11.0`.
 Install TensorRT 11.2 or newer (major version 11) from
 [NVIDIA's apt repository](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-debian.html)
 on the host:
